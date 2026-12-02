@@ -10,8 +10,10 @@ import type {
 } from "./protocol.ts";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
+/** @internal */
 export const failure = (status: number, message: string) =>
   Object.assign(new Error(message), { status });
+/** Only `did:plc:` space owners are supported (Spaces alpha contract). */
 export function parseSpace(space: string, spaceType: string) {
   const match =
     /^at:\/\/(did:plc:[a-z2-7]{24})\/space\/([^/]+)\/([a-z0-9][a-z0-9-]{0,47})$/.exec(
@@ -24,6 +26,7 @@ export function parseSpace(space: string, spaceType: string) {
 
 // Standard ES256 DPoP proof; the PDS verifies the binding and replay protection.
 // Keys and credentials never leave this backend. No credentials are cached.
+/** @internal */
 export function proof(
   key: DpopKey,
   method: string,
@@ -67,6 +70,7 @@ export function proof(
   );
 }
 
+/** Thrown errors carry `.status` (400/401/403/429/502) and a sanitised `.code`. */
 export function createAtprotoClient({
   url,
   publicOrigin,

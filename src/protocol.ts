@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { KeyObject } from "node:crypto";
 const text = z.string().min(1);
+/** @internal */
 export const sessionSchema = z.object({
   did: text,
   handle: text.optional(),
@@ -18,6 +19,7 @@ const repoRecord = z.object({
   value: z.record(z.string(), z.unknown()),
 });
 const empty = z.object({}).passthrough();
+/** @internal */
 export const rpcSchemas = {
   "com.atproto.server.createSession": sessionSchema,
   "com.atproto.server.createAccount": sessionSchema,
@@ -60,12 +62,14 @@ export const rpcSchemas = {
 } as const;
 export type RpcMethod = keyof typeof rpcSchemas;
 export type RpcResults = { [M in RpcMethod]: z.infer<(typeof rpcSchemas)[M]> };
+/** Provide either `accessJwt` or `fetchHandler`. If both, `fetchHandler` wins. */
 export type Session = {
   did: string;
   accessJwt?: string;
   /** Authenticated fetch from the identity component, bound to this user's PDS. */
   fetchHandler?: (path: string, init?: RequestInit) => Promise<Response>;
 };
+/** @internal */
 export type DpopKey = { publicKey: KeyObject; privateKey: KeyObject };
 export type SpaceReadMethod =
   "com.atproto.space.listRecords" | "com.atproto.space.listRepos";
