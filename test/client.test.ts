@@ -41,6 +41,28 @@ test("namespace is configurable but rejects foreign and malformed spaces before 
   assert.equal(calls, 0);
 });
 
+test("spaceType is optional; omitting it allows standard calls but blocks Spaces calls", async () => {
+  const client = createAtprotoClient({
+    url: options.url,
+    publicOrigin: options.publicOrigin,
+    fetchImpl: async () =>
+      Response.json({ records: [], cursor: undefined }, { status: 200 }),
+  });
+  await client.rpc(
+    "com.atproto.repo.listRecords",
+    { repo: owner, collection: "org.example.notice" },
+    session,
+  );
+  await assert.rejects(
+    client.rpc("com.atproto.space.putRecord", { space }, session, true),
+    { status: 400, message: /spaceType is required/ },
+  );
+  await assert.rejects(client.credential(session, space), {
+    status: 400,
+    message: /spaceType is required/,
+  });
+});
+
 test("write and delete use the caller's session and retain caller-defined record types", async () => {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const client = createAtprotoClient({
