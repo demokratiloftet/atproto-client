@@ -79,10 +79,13 @@ export function createAtprotoClient({
 }: {
   url: string;
   publicOrigin: string;
-  spaceType: string;
+  spaceType?: string;
   fetchImpl?: typeof fetch;
 }) {
-  if (!/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){2,}$/i.test(spaceType))
+  if (
+    spaceType !== undefined &&
+    !/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){2,}$/i.test(spaceType)
+  )
     throw failure(400, "Invalid space namespace");
   const base = new URL(url);
   const canonical = new URL(publicOrigin);
@@ -112,6 +115,8 @@ export function createAtprotoClient({
     if (Object.hasOwn(data, "space")) {
       if (typeof data.space !== "string")
         throw failure(400, "Invalid space URI");
+      if (spaceType === undefined)
+        throw failure(400, "spaceType is required for Spaces calls");
       parseSpace(data.space, spaceType);
     }
     const target = new URL("/xrpc/" + method, base);
@@ -190,6 +195,8 @@ export function createAtprotoClient({
     return parsed.data as RpcResults[M];
   }
   async function credential(session: Session, space: string): Promise<Read> {
+    if (spaceType === undefined)
+      throw failure(400, "spaceType is required for Spaces calls");
     parseSpace(space, spaceType);
     const { token } = await rpc(
       "com.atproto.space.getDelegationToken",
