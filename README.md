@@ -1,19 +1,13 @@
-# AT Protocol client
+# atproto-client
 
-A small server-side TypeScript package extracted from `loftet-social` for
-volunteer applications using the project's pinned AT Protocol Spaces alpha.
-Tracked by [LOFT-14](https://devotta.atlassian.net/browse/LOFT-14).
+Server-side TypeScript client for the AT Protocol. Covers standard
+`server` and `repo` methods and the Spaces alpha extensions (`space`,
+`simplespace`). Ships only the public surface named in `src/index.ts`.
+Private package.
 
-## Status
+## Install
 
-Initial extraction, version 0.1.0. Private repository and private package; nothing
-is published to npm. Unit tests use simulated PDS responses. The independent
-consumer checks the packed distribution. Live PDS verification and replacing
-the implementation inside loftet-social remain follow-up work.
-
-## Install and develop
-
-Use Node 24.17.x and pnpm 11.8.0:
+Build the tarball:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -21,18 +15,13 @@ pnpm check
 pnpm pack --pack-destination artifacts
 ```
 
-Install the resulting `artifacts/atproto-client-0.1.0.tgz` into another
-project using its package manager. No sibling checkout is needed at runtime.
-
-The independent example installs that tarball rather than importing source:
+Install the resulting tarball into another project:
 
 ```sh
-cd examples/consumer
-npm install --ignore-scripts --no-package-lock ../../artifacts/atproto-client-0.1.0.tgz
-npm start
+npm install --ignore-scripts --no-package-lock path/to/atproto-client-*.tgz
 ```
 
-## Read private records
+## Use
 
 ```ts
 import { createAtprotoClient, type Session } from "atproto-client";
@@ -40,56 +29,28 @@ import { createAtprotoClient, type Session } from "atproto-client";
 const client = createAtprotoClient({
   url: "https://pds.example",
   publicOrigin: "https://pds.example",
-  spaceType: "org.example.community",
+  spaceType: "org.example.community", // optional; required only for Spaces calls
 });
 
-// Supplied by your server's identity component for the current user.
-const session: Session = {
-  did: authenticatedSession.did,
-  fetchHandler: authenticatedSession.fetchHandler,
-};
+const session: Session = { did: user.did, fetchHandler: user.fetchHandler };
 const space = `at://${ownerDid}/space/org.example.community/volunteers`;
 
-// Obtain fresh credentials on EVERY incoming request before serving private data.
 const read = await client.credential(session, space);
-const page = await read("com.atproto.space.listRecords", {
-  repo: authorDid,
-  collection: "org.example.notice",
-  limit: 100,
-});
+const page = await read("com.atproto.space.listRecords", { limit: 100 });
 ```
 
-`authenticatedSession`, `ownerDid` and `authorDid` are values supplied by your
-app. The package does not log users in or provision accounts. For a controlled
-demo, `Session` can instead hold a server-side `accessJwt`.
+Obtain a fresh `read` for every request. Do not cache or reuse it.
 
-## API
-
-- `createAtprotoClient({ url, publicOrigin, spaceType, fetchImpl? })` creates a
-  client for one trusted PDS. `publicOrigin` is the canonical origin used for
-  DPoP signatures when the internal transport URL differs.
-- `client.rpc(method, data?, session?, write?, headers?)` calls one of the
-  supported methods with response validation. Set `write: true` for POST.
-  This is a low-level transport API; it does not replace application permissions.
-- `client.credential(session, space)` exchanges a fresh delegation for a
-  per-user, DPoP-bound reader. It allows `space.listRepos` and `space.listRecords`
-  for that space only. Do not cache or reuse this reader between requests.
-- `parseSpace(uri, spaceType)` checks the expected namespace and returns
-  `{ did, name }`. The initial implementation supports `did:plc` space owners.
-
-Supported RPCs (full names start with `com.atproto.`):
-
-| Area                | Methods                                                                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Account/session     | `server.createAccount`, `server.createSession`, `server.getSession`                                                                                          |
-| Standard repository | `repo.listRecords`                                                                                                                                           |
-| Spaces records      | `space.listRecords`, `space.putRecord`, `space.deleteRecord`, `space.listRepos`                                                                              |
-| Spaces credentials  | `space.getDelegationToken`, `space.getSpaceCredential`                                                                                                       |
-| Spaces management   | `simplespace.createSpace`, `simplespace.getSpace`, `simplespace.deleteSpace`, `simplespace.listMembers`, `simplespace.putMember`, `simplespace.removeMember` |
-
-For example, create or update a record in the current author's repository:
+For writes and non-Spaces calls, use `client.rpc(method, data, session, write?)`:
 
 ```ts
+// Standard: log in with a handle and password.
+const session = await client.rpc("com.atproto.server.createSession", {
+  identifier: "user.test",
+  password: "...",
+});
+
+// Spaces: write a record on the caller's behalf (last arg is write: true).
 await client.rpc(
   "com.atproto.space.putRecord",
   {
@@ -104,35 +65,23 @@ await client.rpc(
 );
 ```
 
-The app owns record schemas, Lexicon publication/validation, membership policy,
-pagination, writer discovery and database projections. The demo's local schemas
-are experimental; using `validate: false` is an explicit app choice, not a
-package default. A page's `cursor` must be passed to the next request to obtain
-all results. Do not assume one page represents a complete group or membership list.
+JSDoc on each exported symbol documents the full surface. See `src/index.ts`
+for the authoritative list; `test/surface.test.ts` enforces it.
 
-## Access and compatibility
+## Compatibility
 
-- Keep this package, tokens and signing keys on the server. Use the requesting
-  user's session, never an owner's session to read on someone else's behalf.
-- Obtain a fresh reader before each private response, including responses based
-  on a local cache. On authorization or network failure, do not serve old content.
-- Revocation tests here simulate a PDS denying the next credential request.
-  They do not prove real-PDS enforcement. Previously issued credentials may
-  remain valid until expiry; this client cannot erase content already received.
-- Transport responses are capped at 1 MiB, requests have a 10-second timeout,
-  redirects are disabled, and malformed responses fail validation. No retries,
-  credential persistence or content cache are provided.
-- This is the Spaces alpha contract from the source demo, not a general client
-  for every AT Protocol server. See [PROVENANCE.md](PROVENANCE.md) for exact pins.
-  Federation, encryption, production hardening and social UI are outside this
-  initial extraction.
+- Node 24.17.x, pnpm 11.8.0
+- Supports `did:plc:` space owners only (Spaces alpha contract)
+- Responses are validated with zod, capped at 1 MiB and 10 s, redirects
+  disabled
+- Thrown errors carry `.status` (400/401/403/429/502) and a sanitised `.code`
+- Pinned to the exact Spaces alpha contract documented in
+  [PROVENANCE.md](PROVENANCE.md)
 
-## Next steps
-
-- [LOFT-99](https://devotta.atlassian.net/browse/LOFT-99): review and finalize the extracted API.
-- [LOFT-100](https://devotta.atlassian.net/browse/LOFT-100): integrate the package into loftet-social and run its existing checks.
-- [LOFT-101](https://devotta.atlassian.net/browse/LOFT-101): complete live-PDS access/revocation checks and reuse documentation.
+Not covered: federation, encryption, record schema validation, membership
+policy, cursor pagination orchestration, credential persistence, response
+caching, retries. The caller owns these concerns.
 
 ## License
 
-Licensed under [MIT](LICENSE).
+[MIT](LICENSE).

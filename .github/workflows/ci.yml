@@ -51,5 +51,5 @@ jobs:
       - name: Test the packed package in an independent consumer
         working-directory: examples/consumer
         run: |
-          npm install --ignore-scripts --no-package-lock ../../artifacts/atproto-client-0.1.0.tgz
+          npm install --ignore-scripts --no-package-lock ../../artifacts/atproto-client-*.tgz
           npm start
