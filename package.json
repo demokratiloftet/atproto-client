@@ -1,7 +1,7 @@
 {
   "name": "atproto-client",
   "version": "0.1.0",
-  "description": "Server-side AT Protocol client with Spaces alpha support",
+  "description": "Server-side AT Protocol client with Spaces support",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -19,8 +19,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "README.md",
-    "PROVENANCE.md"
+    "README.md"
   ],
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
@@ -33,6 +32,8 @@
     "prepack": "pnpm build"
   },
   "dependencies": {
+    "@atproto/crypto": "0.5.9",
+    "@atproto/space": "0.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

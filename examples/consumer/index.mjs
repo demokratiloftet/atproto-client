@@ -12,12 +12,16 @@ const client = createAtprotoClient({
     switch (method) {
       case "com.atproto.space.getDelegationToken":
         return Response.json({ token: "example-delegation" });
-      case "com.atproto.space.getSpaceCredential":
-        return Response.json({ credential: "example-credential" });
+      case "com.atproto.space.authorizeSpaceSync":
+        return Response.json({
+          credential: "example-credential",
+          spaceRev: "example-rev",
+        });
       case "com.atproto.space.listRecords":
         return Response.json({
           records: [
             {
+              collection: "org.example.notice",
               rkey: "welcome",
               cid: "example-cid",
               value: { $type: "org.example.notice", text: "Volunteer meeting" },
@@ -31,7 +35,7 @@ const client = createAtprotoClient({
 });
 const read = await client.credential(
   { did, accessJwt: "example-session" },
-  `at://${did}/space/org.example.volunteers/team`,
+  `at:space/${did}/org.example.volunteers/team`,
 );
 const { records } = await read("com.atproto.space.listRecords", {
   repo: did,

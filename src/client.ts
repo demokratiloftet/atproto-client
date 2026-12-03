@@ -1,73 +1,28 @@
 import { z } from "zod";
 import { procedures, rpcSchemas } from "./protocol.ts";
 import type {
-  DpopKey,
   Session,
   RpcMethod,
   RpcResults,
   Read,
   SpaceReadMethod,
 } from "./protocol.ts";
-import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { P256Keypair } from "@atproto/crypto";
+import { createSpaceSigHeaders } from "@atproto/space";
 
 /** @internal */
 export const failure = (status: number, message: string) =>
   Object.assign(new Error(message), { status });
-/** Only `did:plc:` space owners are supported (Spaces alpha contract). */
+/** Mainline Space URIs are `at:space/<did>/<nsid>/<skey>`. Only `did:plc:`
+ *  space authorities are supported. */
 export function parseSpace(space: string, spaceType: string) {
   const match =
-    /^at:\/\/(did:plc:[a-z2-7]{24})\/space\/([^/]+)\/([a-z0-9][a-z0-9-]{0,47})$/.exec(
+    /^at:space\/(did:plc:[a-z2-7]{24})\/([^/]+)\/([a-z0-9][a-z0-9-]{0,47})$/.exec(
       space,
     );
   if (!match || match[2] !== spaceType)
     throw failure(400, "Invalid space URI or namespace");
-  return { did: match[1], name: match[3] };
-}
-
-// Standard ES256 DPoP proof; the PDS verifies the binding and replay protection.
-// Keys and credentials never leave this backend. No credentials are cached.
-/** @internal */
-export function proof(
-  key: DpopKey,
-  method: string,
-  url: string | URL,
-  credential?: string,
-) {
-  const target = new URL(url);
-  target.search = "";
-  target.hash = "";
-  const encode = (value: unknown) =>
-    Buffer.from(JSON.stringify(value)).toString("base64url");
-  const payload: {
-    jti: string;
-    htm: string;
-    htu: string;
-    iat: number;
-    ath?: string;
-  } = {
-    jti: randomUUID(),
-    htm: method,
-    htu: target.href,
-    iat: Math.floor(Date.now() / 1000),
-  };
-  if (credential)
-    payload.ath = createHash("sha256").update(credential).digest("base64url");
-  const input =
-    encode({
-      typ: "dpop+jwt",
-      alg: "ES256",
-      jwk: key.publicKey.export({ format: "jwk" }),
-    }) +
-    "." +
-    encode(payload);
-  return (
-    input +
-    "." +
-    sign("sha256", Buffer.from(input), {
-      key: key.privateKey,
-      dsaEncoding: "ieee-p1363",
-    }).toString("base64url")
-  );
+  return { did: match[1]!, name: match[3]! };
 }
 
 /** Thrown errors carry `.status` (400/401/403/429/502) and a sanitised `.code`. */
@@ -103,6 +58,9 @@ export function createAtprotoClient({
         "PDS URLs must be HTTP(S) origins without credentials",
       );
   }
+  // `publicOrigin` is retained for API compatibility; mainline Spaces uses
+  // HTTP message signatures that do not bind the request URL.
+  void canonical;
   async function rpc<M extends RpcMethod>(
     method: M,
     data: Record<string, unknown> = {},
@@ -137,8 +95,6 @@ export function createAtprotoClient({
       },
       ...(write && { body: JSON.stringify(data) }),
     };
-    // OAuth signs with its own DPoP key against the canonical PDS URL. Space
-    // credential exchanges below remain separately bound to the viewing DID.
     const response = session?.fetchHandler
       ? await session.fetchHandler(target.pathname + target.search, options)
       : await fetchImpl(target, options);
@@ -161,7 +117,8 @@ export function createAtprotoClient({
     if (!response.ok) {
       // Do not echo upstream request details or credentials into browser errors.
       const status = [
-        "UserNotAuthorized",
+        "AccountNotAuthorized",
+        "AppNotAuthorized",
         "NotAuthorized",
         "SpaceDeleted",
         "SpaceNotFound",
@@ -197,43 +154,45 @@ export function createAtprotoClient({
   async function credential(session: Session, space: string): Promise<Read> {
     if (spaceType === undefined)
       throw failure(400, "spaceType is required for Spaces calls");
-    parseSpace(space, spaceType);
+    const { did: spaceDid } = parseSpace(space, spaceType);
+    // 1. Ask the account's PDS for a delegation token addressed to the space host.
     const { token } = await rpc(
       "com.atproto.space.getDelegationToken",
       { space },
       session,
     );
-    const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    const endpoint = "/xrpc/com.atproto.space.getSpaceCredential";
-    const result = await rpc(
-      "com.atproto.space.getSpaceCredential",
-      { space },
-      null,
+    // 2. Generate a fresh P-256 keypair; its did:key binds the credential.
+    const keypair = await P256Keypair.create({ exportable: false });
+    // 3. Exchange the delegation token for a space credential.
+    const { credential: cred } = await rpc(
+      "com.atproto.space.authorizeSpaceSync",
       {
-        authorization: "Bearer " + token,
-        dpop: proof(key, "POST", new URL(endpoint, publicOrigin)),
+        space,
+        credentialKey: keypair.did(),
+        delegationToken: token,
       },
+      session,
     );
+    // 4. Build the signed read headers once; the signature covers only the
+    //    authorization and audience, so it is reusable for every call made
+    //    with this credential before it expires.
+    const { headers: signedHeaders } = await createSpaceSigHeaders({
+      authorization: "Atproto-Space-Credential " + cred,
+      audience: spaceDid as `did:${string}:${string}`,
+      keypair,
+    });
     return async <M extends SpaceReadMethod>(
       method: M,
       data: Record<string, unknown> = {},
     ) => {
       if (
         method !== "com.atproto.space.listRecords" &&
-        method !== "com.atproto.space.listRepos"
+        method !== "com.atproto.space.getRecord"
       )
         throw failure(400, "Unsupported space read method");
       if (data.space !== undefined && data.space !== space)
         throw failure(400, "Credential belongs to a different space");
-      return rpc(method, { ...data, space }, null, {
-        authorization: "DPoP " + result.credential,
-        dpop: proof(
-          key,
-          "GET",
-          new URL("/xrpc/" + method, publicOrigin),
-          result.credential,
-        ),
-      });
+      return rpc(method, { ...data, space }, null, signedHeaders);
     };
   }
   return { rpc, credential };
