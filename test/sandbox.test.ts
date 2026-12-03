@@ -124,7 +124,7 @@ run(
       organiser,
     );
     try {
-      assert.ok(space.startsWith(`at://${organiser.did}/space/${spaceType}/`));
+      assert.ok(space.startsWith(`at:space/${organiser.did}/${spaceType}/`));
       await client.rpc(
         "com.atproto.memberspace.putMembers",
         {

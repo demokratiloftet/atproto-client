@@ -13,10 +13,11 @@ import { createSpaceSigHeaders } from "@atproto/space";
 /** @internal */
 export const failure = (status: number, message: string) =>
   Object.assign(new Error(message), { status });
-/** Only `did:plc:` space owners are supported. */
+/** Mainline Space URIs are `at:space/<did>/<nsid>/<skey>`. Only `did:plc:`
+ *  space authorities are supported. */
 export function parseSpace(space: string, spaceType: string) {
   const match =
-    /^at:\/\/(did:plc:[a-z2-7]{24})\/space\/([^/]+)\/([a-z0-9][a-z0-9-]{0,47})$/.exec(
+    /^at:space\/(did:plc:[a-z2-7]{24})\/([^/]+)\/([a-z0-9][a-z0-9-]{0,47})$/.exec(
       space,
     );
   if (!match || match[2] !== spaceType)

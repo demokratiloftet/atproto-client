@@ -35,7 +35,7 @@ const client = createAtprotoClient({
 });
 const read = await client.credential(
   { did, accessJwt: "example-session" },
-  `at://${did}/space/org.example.volunteers/team`,
+  `at:space/${did}/org.example.volunteers/team`,
 );
 const { records } = await read("com.atproto.space.listRecords", {
   repo: did,

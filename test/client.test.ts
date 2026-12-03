@@ -5,7 +5,7 @@ import type { RpcMethod, Session } from "../src/index.ts";
 
 const owner = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const spaceType = "org.example.community";
-const space = `at://${owner}/space/${spaceType}/volunteers`;
+const space = `at:space/${owner}/${spaceType}/volunteers`;
 const session: Session = { did: owner, accessJwt: "synthetic-session" };
 const options = {
   url: "http://pds.internal",
