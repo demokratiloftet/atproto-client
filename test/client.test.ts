@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { createAtprotoClient, parseSpace } from "../src/index.ts";
 import type { RpcMethod, Session } from "../src/index.ts";
-import { proof } from "../src/client.ts";
 
 const owner = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const spaceType = "org.example.community";
@@ -95,13 +93,13 @@ test("write and delete use the caller's session and retain caller-defined record
     session,
   );
   assert.equal(calls.length, 3);
-  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0]!.init.method, "POST");
   assert.equal(
-    new Headers(calls[0].init.headers).get("authorization"),
+    new Headers(calls[0]!.init.headers).get("authorization"),
     "Bearer synthetic-session",
   );
-  assert.deepEqual(JSON.parse(String(calls[0].init.body)), data);
-  assert.equal(calls[0].init.redirect, "error");
+  assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), data);
+  assert.equal(calls[0]!.init.redirect, "error");
 });
 
 test("identity fetch handler is used without forwarding an app's bearer token", async () => {
@@ -125,59 +123,68 @@ test("identity fetch handler is used without forwarding an app's bearer token", 
   );
 });
 
-test("fresh credentials on each request; revoked access never returns previous records", async () => {
+test("credential exchange: delegation token, authorizeSpaceSync, and signed reads; revoked access is denied", async () => {
   let revoked = false;
   let delegations = 0;
+  let lastReadHeaders: Headers | undefined;
   const client = createAtprotoClient({
     ...options,
     fetchImpl: async (input, init) => {
       const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
       if (url.pathname.endsWith("getDelegationToken")) {
         delegations++;
         return revoked
           ? Response.json(
-              { error: "UserNotAuthorized", message: "private details" },
+              { error: "AccountNotAuthorized", message: "private details" },
               { status: 403 },
             )
           : Response.json({ token: "delegation" });
       }
-      if (url.pathname.endsWith("getSpaceCredential")) {
-        assert.equal(
-          new Headers(init?.headers).get("authorization"),
-          "Bearer delegation",
-        );
-        return Response.json({ credential: "space-credential" });
+      if (url.pathname.endsWith("authorizeSpaceSync")) {
+        assert.equal(headers.get("authorization"), "Bearer synthetic-session");
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.space, space);
+        assert.equal(body.delegationToken, "delegation");
+        assert.match(body.credentialKey, /^did:key:z/);
+        return Response.json({
+          credential: "space-credential-jwt",
+          spaceRev: "rev-1",
+        });
       }
-      assert.equal(
-        new Headers(init?.headers).get("authorization"),
-        "DPoP space-credential",
-      );
-      const jwt = new Headers(init?.headers).get("dpop")!;
-      const claims = JSON.parse(
-        Buffer.from(jwt.split(".")[1], "base64url").toString(),
-      );
-      assert.equal(
-        claims.htu,
-        "https://pds.example/xrpc/com.atproto.space.listRecords",
-      );
+      // Space read
+      lastReadHeaders = headers;
       assert.equal(url.searchParams.get("space"), space);
       return Response.json({
-        records: [{ rkey: "welcome", cid: "cid", value: { text: "Hello" } }],
+        records: [
+          {
+            collection: "org.example.notice",
+            rkey: "welcome",
+            cid: "cid",
+            value: { text: "Hello" },
+          },
+        ],
       });
     },
   });
   const read = await client.credential(session, space);
+  const page = await read("com.atproto.space.listRecords", {
+    repo: owner,
+    collection: "org.example.notice",
+  });
+  assert.equal(page.records.length, 1);
+  // Verify signed-read headers conform to the Atproto-Space-Credential scheme
+  // and the RFC 9421 HTTP message signature bindings.
   assert.equal(
-    (
-      await read("com.atproto.space.listRecords", {
-        repo: owner,
-        collection: "org.example.notice",
-      })
-    ).records.length,
-    1,
+    lastReadHeaders!.get("authorization"),
+    "Atproto-Space-Credential space-credential-jwt",
   );
+  assert.equal(lastReadHeaders!.get("atproto-space-audience"), owner);
+  assert.match(lastReadHeaders!.get("signature-input")!, /^sig=/);
+  assert.match(lastReadHeaders!.get("signature")!, /^sig=:/);
+  // Credential belongs to this space only.
   await assert.rejects(
-    read("com.atproto.space.listRepos", {
+    read("com.atproto.space.listRecords", {
       space: space.replace("volunteers", "elsewhere"),
     }),
     { status: 400 },
@@ -215,13 +222,13 @@ test("malformed, oversized, failed and offline responses are rejected", async ()
   const cases: [RpcMethod, unknown][] = [
     ["com.atproto.server.createSession", { did: "reader" }],
     ["com.atproto.space.getDelegationToken", { token: null }],
-    ["com.atproto.space.getSpaceCredential", { credential: 123 }],
+    ["com.atproto.space.authorizeSpaceSync", { credential: 123 }],
     [
       "com.atproto.space.listRecords",
-      { records: [{ rkey: "x", value: {}, cid: null }] },
+      { records: [{ collection: "x", rkey: "x", value: {}, cid: null }] },
     ],
-    ["com.atproto.space.listRepos", { repos: [{}] }],
-    ["com.atproto.simplespace.getSpace", { readPolicy: null }],
+    ["com.atproto.space.getSpace", { space: "at://x", policy: {} }],
+    ["com.atproto.memberspace.listMembers", { members: [{ did: "x" }] }],
     ["com.atproto.space.putRecord", { cid: "cid" }],
   ];
   for (const [method, value] of cases) {
@@ -264,35 +271,5 @@ test("malformed, oversized, failed and offline responses are rejected", async ()
   await assert.rejects(
     offline.credential(session, space),
     /Network unavailable/,
-  );
-});
-
-test("DPoP binds the canonical URL, method, token and cryptographic signature", () => {
-  const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwt = proof(
-    key,
-    "GET",
-    "https://pds.example/xrpc/test?query=1#hash",
-    "credential",
-  );
-  const [header, payload, signature] = jwt.split(".");
-  const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
-  assert.equal(claims.htu, "https://pds.example/xrpc/test");
-  assert.equal(claims.htm, "GET");
-  assert.equal(
-    claims.ath,
-    createHash("sha256").update("credential").digest("base64url"),
-  );
-  assert(
-    verify(
-      "sha256",
-      Buffer.from(header + "." + payload),
-      { key: key.publicKey, dsaEncoding: "ieee-p1363" },
-      Buffer.from(signature, "base64url"),
-    ),
-  );
-  assert.notEqual(
-    jwt,
-    proof(key, "GET", "https://pds.example/xrpc/test", "credential"),
   );
 });

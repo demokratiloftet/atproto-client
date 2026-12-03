@@ -94,3 +94,82 @@ run("sandbox: repo.listRecords works on a known collection", async () => {
   );
   assert.ok(Array.isArray(page.records));
 });
+
+run(
+  "sandbox: Spaces round-trip — create, add member, write record, read via credential",
+  async () => {
+    const spaceType = "org.example.integration";
+    const client = createAtprotoClient({
+      url: pdsUrl!,
+      publicOrigin: pdsUrl!,
+      spaceType,
+    });
+    const organiser = await newSession(client);
+    const issuer = await client.rpc("com.atproto.server.createSession", {
+      identifier: "issuer.test",
+      password: fixturePassword,
+    });
+    const { space } = await client.rpc(
+      "com.atproto.space.createSpace",
+      {
+        spaceType,
+        policy: {
+          $type: "com.atproto.memberspace.policy",
+          publicRead: false,
+          publicWrite: false,
+          publishPolicy: false,
+          publishMembers: false,
+        },
+      },
+      organiser,
+    );
+    try {
+      assert.ok(space.startsWith(`at://${organiser.did}/space/${spaceType}/`));
+      await client.rpc(
+        "com.atproto.memberspace.putMembers",
+        {
+          space,
+          members: [{ did: issuer.did, read: true, write: true }],
+        },
+        organiser,
+      );
+      const members = await client.rpc(
+        "com.atproto.memberspace.listMembers",
+        { space },
+        organiser,
+      );
+      assert.ok(
+        members.members.some((m) => m.did === issuer.did && m.read && m.write),
+      );
+      await client.rpc(
+        "com.atproto.space.putRecord",
+        {
+          space,
+          repo: organiser.did,
+          collection: "org.example.integration.note",
+          rkey: "welcome",
+          record: {
+            $type: "org.example.integration.note",
+            text: "Hello from integration test",
+          },
+        },
+        organiser,
+      );
+      const read = await client.credential(organiser, space);
+      const page = await read("com.atproto.space.listRecords", {
+        repo: organiser.did,
+      });
+      assert.ok(
+        page.records.some(
+          (r) =>
+            r.rkey === "welcome" &&
+            r.collection === "org.example.integration.note",
+        ),
+      );
+    } finally {
+      await client
+        .rpc("com.atproto.space.deleteSpace", { space }, organiser)
+        .catch(() => {});
+    }
+  },
+);

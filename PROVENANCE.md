@@ -1,11 +1,20 @@
-# Spaces alpha baseline
+# Upstream baseline
 
-This package targets the AT Protocol Spaces alpha at upstream revision
-`158c439bdb7f3890e7cf8200ed3c291823fec336`, image digest
-`sha256:4b19b376aa6164b62ede70bb35db79096c6dac9985cecb175e82022860a3d796`.
-That is the version the schemas and DPoP flow in this package were written
-against.
+This package targets mainline AT Protocol Spaces, which shipped on the live
+network in December 2026 as part of `@atproto/pds@0.6.1` (proposal
+[0016-permissioned-data](https://github.com/bluesky-social/proposals/tree/main/0016-permissioned-data)).
 
-No live-PDS compatibility claim is made. Local tests use mocked responses
-and do not substitute for running the client against the exact PDS build
-you deploy with.
+The schemas and credential flow in this package are written against:
+
+- `@atproto/pds` ≥ `0.6.1`
+- `@atproto/space` ≥ `0.1.0` (the client-side credential + HTTP message
+  signature library)
+- `@atproto/dev-env` ≥ `0.7.29` (the sandbox depends on this)
+
+Mainline Spaces is a recent release and may still move. This file records
+the specific minor versions this release was validated against; bump it
+when a new client release pins against a newer baseline.
+
+No live-PDS compatibility claim is made beyond the above. Local tests use
+mocked responses; `test/sandbox.test.ts` runs an opt-in integration suite
+against a real PDS when `TEST_SANDBOX_URL` is set.

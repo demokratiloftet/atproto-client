@@ -1,8 +1,8 @@
 # atproto-client
 
 Server-side TypeScript client for the AT Protocol. Covers standard
-`server` and `repo` methods and the Spaces alpha extensions (`space`,
-`simplespace`). Ships only the public surface named in `src/index.ts`.
+`server` and `repo` methods and the mainline Spaces extensions (`space`,
+`memberspace`). Ships only the public surface named in `src/index.ts`.
 Private package.
 
 ## Install
@@ -35,8 +35,15 @@ const client = createAtprotoClient({
 const session: Session = { did: user.did, fetchHandler: user.fetchHandler };
 const space = `at://${ownerDid}/space/org.example.community/volunteers`;
 
+// Reads of private space data go through a credential that binds a
+// fresh P-256 keypair to the current audience. Each returned `read`
+// signs its requests with that keypair (RFC 9421 HTTP message
+// signatures, as the mainline AT Protocol Spaces spec requires).
 const read = await client.credential(session, space);
-const page = await read("com.atproto.space.listRecords", { limit: 100 });
+const page = await read("com.atproto.space.listRecords", {
+  repo: ownerDid,
+  limit: 100,
+});
 ```
 
 Obtain a fresh `read` for every request. Do not cache or reuse it.
@@ -51,7 +58,29 @@ const session = await client.rpc("com.atproto.server.createSession", {
   password: "...",
 });
 
-// Spaces: write a record on the caller's behalf.
+// Create a member-managed space, add a member, then write a record.
+const { space } = await client.rpc(
+  "com.atproto.space.createSpace",
+  {
+    spaceType: "org.example.community",
+    policy: {
+      $type: "com.atproto.memberspace.policy",
+      publicRead: false,
+      publicWrite: false,
+    },
+  },
+  session,
+);
+
+await client.rpc(
+  "com.atproto.memberspace.putMembers",
+  {
+    space,
+    members: [{ did: friendDid, read: true, write: true }],
+  },
+  session,
+);
+
 await client.rpc(
   "com.atproto.space.putRecord",
   {
@@ -71,16 +100,16 @@ for the authoritative list; `test/surface.test.ts` enforces it.
 ## Compatibility
 
 - Node 24.17.x, pnpm 11.8.0
-- Supports `did:plc:` space owners only (Spaces alpha contract)
+- Tracks mainline AT Protocol Spaces (upstream `@atproto/pds@0.6.1`+); see
+  [PROVENANCE.md](PROVENANCE.md)
+- `did:plc:` space authorities only
 - Responses are validated with zod, capped at 1 MiB and 10 s, redirects
   disabled
 - Thrown errors carry `.status` (400/401/403/429/502) and a sanitised `.code`
-- Pinned to the exact Spaces alpha contract documented in
-  [PROVENANCE.md](PROVENANCE.md)
 
 Not covered: federation, encryption, record schema validation, membership
-policy, cursor pagination orchestration, credential persistence, response
-caching, retries. The caller owns these concerns.
+policy for managed spaces, cursor pagination orchestration, credential
+persistence, response caching, retries. The caller owns these concerns.
 
 ## License
 
