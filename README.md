@@ -41,7 +41,8 @@ const page = await read("com.atproto.space.listRecords", { limit: 100 });
 
 Obtain a fresh `read` for every request. Do not cache or reuse it.
 
-For writes and non-Spaces calls, use `client.rpc(method, data, session, write?)`:
+For writes and non-Spaces calls, use `client.rpc(method, data?, session?)`.
+The client picks GET or POST from the method name — callers don't specify.
 
 ```ts
 // Standard: log in with a handle and password.
@@ -50,7 +51,7 @@ const session = await client.rpc("com.atproto.server.createSession", {
   password: "...",
 });
 
-// Spaces: write a record on the caller's behalf (last arg is write: true).
+// Spaces: write a record on the caller's behalf.
 await client.rpc(
   "com.atproto.space.putRecord",
   {
@@ -61,7 +62,6 @@ await client.rpc(
     record: { $type: "org.example.notice", text: "Volunteer meeting" },
   },
   session,
-  true,
 );
 ```
 

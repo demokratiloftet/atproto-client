@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rpcSchemas } from "./protocol.ts";
+import { procedures, rpcSchemas } from "./protocol.ts";
 import type {
   DpopKey,
   Session,
@@ -107,7 +107,6 @@ export function createAtprotoClient({
     method: M,
     data: Record<string, unknown> = {},
     session?: Session | null,
-    write = false,
     headers: Record<string, string> = {},
   ): Promise<RpcResults[M]> {
     if (!Object.hasOwn(rpcSchemas, method))
@@ -119,6 +118,7 @@ export function createAtprotoClient({
         throw failure(400, "spaceType is required for Spaces calls");
       parseSpace(data.space, spaceType);
     }
+    const write = procedures.has(method);
     const target = new URL("/xrpc/" + method, base);
     if (!write)
       target.search = new URLSearchParams(
@@ -209,7 +209,6 @@ export function createAtprotoClient({
       "com.atproto.space.getSpaceCredential",
       { space },
       null,
-      true,
       {
         authorization: "Bearer " + token,
         dpop: proof(key, "POST", new URL(endpoint, publicOrigin)),
@@ -226,7 +225,7 @@ export function createAtprotoClient({
         throw failure(400, "Unsupported space read method");
       if (data.space !== undefined && data.space !== space)
         throw failure(400, "Credential belongs to a different space");
-      return rpc(method, { ...data, space }, null, false, {
+      return rpc(method, { ...data, space }, null, {
         authorization: "DPoP " + result.credential,
         dpop: proof(
           key,
