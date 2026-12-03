@@ -24,15 +24,18 @@ async function newSession(client: ReturnType<typeof createAtprotoClient>) {
   } satisfies Session;
 }
 
-run("sandbox: createSession returns a session matching the fixture", async () => {
-  const client = createAtprotoClient({
-    url: pdsUrl!,
-    publicOrigin: pdsUrl!,
-  });
-  const session = await newSession(client);
-  assert.ok(session.did.startsWith("did:plc:"));
-  assert.ok(session.accessJwt && session.accessJwt.length > 10);
-});
+run(
+  "sandbox: createSession returns a session matching the fixture",
+  async () => {
+    const client = createAtprotoClient({
+      url: pdsUrl!,
+      publicOrigin: pdsUrl!,
+    });
+    const session = await newSession(client);
+    assert.ok(session.did.startsWith("did:plc:"));
+    assert.ok(session.accessJwt && session.accessJwt.length > 10);
+  },
+);
 
 run("sandbox: createSession rejects bad credentials with 401", async () => {
   const client = createAtprotoClient({
@@ -48,20 +51,23 @@ run("sandbox: createSession rejects bad credentials with 401", async () => {
   );
 });
 
-run("sandbox: getSession returns the same account as createSession", async () => {
-  const client = createAtprotoClient({
-    url: pdsUrl!,
-    publicOrigin: pdsUrl!,
-  });
-  const session = await newSession(client);
-  const current = await client.rpc(
-    "com.atproto.server.getSession",
-    {},
-    session,
-  );
-  assert.equal(current.did, session.did);
-  assert.equal(current.handle, fixtureHandle);
-});
+run(
+  "sandbox: getSession returns the same account as createSession",
+  async () => {
+    const client = createAtprotoClient({
+      url: pdsUrl!,
+      publicOrigin: pdsUrl!,
+    });
+    const session = await newSession(client);
+    const current = await client.rpc(
+      "com.atproto.server.getSession",
+      {},
+      session,
+    );
+    assert.equal(current.did, session.did);
+    assert.equal(current.handle, fixtureHandle);
+  },
+);
 
 run("sandbox: getSession without a session fails with 401", async () => {
   const client = createAtprotoClient({

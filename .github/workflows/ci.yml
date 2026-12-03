@@ -55,6 +55,7 @@ jobs:
           npm start
 
       - name: Start atproto-sandbox for integration tests
+        id: sandbox-up
         run: |
           git clone --depth 1 https://github.com/demokratiloftet/atproto-sandbox.git /tmp/atproto-sandbox
           cd /tmp/atproto-sandbox
@@ -67,11 +68,11 @@ jobs:
         run: pnpm test
 
       - name: Dump sandbox container logs on failure
-        if: failure()
+        if: failure() && steps.sandbox-up.outcome == 'success'
         working-directory: /tmp/atproto-sandbox
         run: docker compose logs --no-color --tail=500
 
       - name: Stop atproto-sandbox
-        if: always()
+        if: always() && steps.sandbox-up.outcome == 'success'
         working-directory: /tmp/atproto-sandbox
         run: pnpm run down
