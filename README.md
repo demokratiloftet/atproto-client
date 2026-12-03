@@ -100,8 +100,9 @@ for the authoritative list; `test/surface.test.ts` enforces it.
 ## Compatibility
 
 - Node 24.17.x, pnpm 11.8.0
-- Tracks mainline AT Protocol Spaces (upstream `@atproto/pds@0.6.1`+); see
-  [PROVENANCE.md](PROVENANCE.md)
+- Tracks mainline AT Protocol Spaces (upstream `@atproto/pds@0.6.1`+,
+  released 2026-12-01). Spaces is a recent upstream feature and may
+  evolve in near-term releases; pin a minor version if you need stability.
 - `did:plc:` space authorities only
 - Responses are validated with zod, capped at 1 MiB and 10 s, redirects
   disabled

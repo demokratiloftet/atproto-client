@@ -19,8 +19,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "README.md",
-    "PROVENANCE.md"
+    "README.md"
   ],
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
