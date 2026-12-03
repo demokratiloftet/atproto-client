@@ -1,7 +1,9 @@
 import { z } from "zod";
 const text = z.string().min(1);
 const did = z.string().regex(/^did:/);
-const atUri = z.string().regex(/^at:\/\//);
+// Public records use `at://<did>/<collection>/<rkey>`; Space records use
+// `at:space/<spaceDid>/<spaceType>/<skey>/<authorDid>/<collection>/<rkey>`.
+const atUri = z.string().regex(/^at:(?:\/\/|space\/)/);
 /** @internal */
 export const sessionSchema = z.object({
   did: text,
