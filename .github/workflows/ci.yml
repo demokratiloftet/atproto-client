@@ -53,3 +53,26 @@ jobs:
         run: |
           npm install --ignore-scripts --no-package-lock ../../artifacts/atproto-client-*.tgz
           npm start
+
+      - name: Start atproto-sandbox for integration tests
+        id: sandbox-up
+        run: |
+          git clone --depth 1 https://github.com/demokratiloftet/atproto-sandbox.git /tmp/atproto-sandbox
+          cd /tmp/atproto-sandbox
+          pnpm install --frozen-lockfile
+          pnpm run up
+
+      - name: Run sandbox integration tests
+        env:
+          TEST_SANDBOX_URL: http://127.0.0.1:2583
+        run: pnpm test
+
+      - name: Dump sandbox container logs on failure
+        if: failure() && steps.sandbox-up.outcome == 'success'
+        working-directory: /tmp/atproto-sandbox
+        run: docker compose logs --no-color --tail=500
+
+      - name: Stop atproto-sandbox
+        if: always() && steps.sandbox-up.outcome == 'success'
+        working-directory: /tmp/atproto-sandbox
+        run: pnpm run down

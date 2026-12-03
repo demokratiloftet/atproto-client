@@ -62,6 +62,20 @@ export const rpcSchemas = {
 } as const;
 export type RpcMethod = keyof typeof rpcSchemas;
 export type RpcResults = { [M in RpcMethod]: z.infer<(typeof rpcSchemas)[M]> };
+/** Methods the AT Protocol treats as procedures (POST + JSON body). Everything
+ *  else is a query (GET + query string). Keep in sync with `rpcSchemas`.
+ *  @internal */
+export const procedures = new Set<RpcMethod>([
+  "com.atproto.server.createSession",
+  "com.atproto.server.createAccount",
+  "com.atproto.space.getSpaceCredential",
+  "com.atproto.space.putRecord",
+  "com.atproto.space.deleteRecord",
+  "com.atproto.simplespace.createSpace",
+  "com.atproto.simplespace.putMember",
+  "com.atproto.simplespace.removeMember",
+  "com.atproto.simplespace.deleteSpace",
+]);
 /** Provide either `accessJwt` or `fetchHandler`. If both, `fetchHandler` wins. */
 export type Session = {
   did: string;

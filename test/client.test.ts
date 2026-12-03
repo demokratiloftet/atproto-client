@@ -35,7 +35,7 @@ test("namespace is configurable but rejects foreign and malformed spaces before 
     { status: 400 },
   );
   await assert.rejects(
-    client.rpc("com.atproto.space.putRecord", { space: "bad" }, session, true),
+    client.rpc("com.atproto.space.putRecord", { space: "bad" }, session),
     { status: 400 },
   );
   assert.equal(calls, 0);
@@ -54,7 +54,7 @@ test("spaceType is optional; omitting it allows standard calls but blocks Spaces
     session,
   );
   await assert.rejects(
-    client.rpc("com.atproto.space.putRecord", { space }, session, true),
+    client.rpc("com.atproto.space.putRecord", { space }, session),
     { status: 400, message: /spaceType is required/ },
   );
   await assert.rejects(client.credential(session, space), {
@@ -83,18 +83,16 @@ test("write and delete use the caller's session and retain caller-defined record
     rkey: "welcome",
     record: { $type: "org.example.notice", text: "Hello" },
   };
-  await client.rpc("com.atproto.space.putRecord", data, session, true);
+  await client.rpc("com.atproto.space.putRecord", data, session);
   await client.rpc(
     "com.atproto.space.putRecord",
     { ...data, record: { ...data.record, text: "Updated" } },
     session,
-    true,
   );
   await client.rpc(
     "com.atproto.space.deleteRecord",
     { space, repo: owner, collection: data.collection, rkey: data.rkey },
     session,
-    true,
   );
   assert.equal(calls.length, 3);
   assert.equal(calls[0].init.method, "POST");
