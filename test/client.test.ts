@@ -193,7 +193,8 @@ test("standard flow: refreshSession, repo CRUD, and deleteSession pick correct m
   assert.match(calls[2]!.url, /collection=org\.example\.note/);
   assert.equal(calls[3]!.method, "POST"); // deleteRecord
   assert.equal(calls[4]!.method, "POST"); // deleteSession
-  assert.equal(calls[4]!.body, "{}");
+  // Procedures with empty data send no request body — some PDS reject `{}`.
+  assert.equal(calls[4]!.body, null);
 });
 
 test("credential exchange: delegation token, authorizeSpaceSync, and signed reads; revoked access is denied", async () => {

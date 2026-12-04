@@ -82,6 +82,9 @@ export function createAtprotoClient({
       target.search = new URLSearchParams(
         Object.entries(data).map(([name, value]) => [name, String(value)]),
       ).toString();
+    // Procedures with no fields in `data` have no request body; some PDS
+    // implementations reject an unsolicited `{}` body as InvalidRequest.
+    const hasBody = write && Object.keys(data).length > 0;
     const options: RequestInit = {
       method: write ? "POST" : "GET",
       redirect: "error",
@@ -90,10 +93,10 @@ export function createAtprotoClient({
         ...(session?.accessJwt && {
           authorization: "Bearer " + session.accessJwt,
         }),
-        ...(write && { "content-type": "application/json" }),
+        ...(hasBody && { "content-type": "application/json" }),
         ...headers,
       },
-      ...(write && { body: JSON.stringify(data) }),
+      ...(hasBody && { body: JSON.stringify(data) }),
     };
     const response = session?.fetchHandler
       ? await session.fetchHandler(target.pathname + target.search, options)
