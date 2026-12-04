@@ -5,7 +5,6 @@ import { createAtprotoClient } from "atproto-client";
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const client = createAtprotoClient({
   url: "https://pds.example",
-  publicOrigin: "https://pds.example",
   spaceType: "org.example.volunteers",
   fetchImpl: async (input) => {
     const method = new URL(input).pathname.split("/").at(-1);
