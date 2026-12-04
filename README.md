@@ -23,42 +23,68 @@ npm install --ignore-scripts --no-package-lock path/to/atproto-client-*.tgz
 
 ## Use
 
+`client.rpc(method, data?, session?)` is the single entry point for every
+call. The client picks GET or POST from the method name; callers don't
+specify.
+
+### Minimal standard flow: login, write, read, logout
+
 ```ts
-import { createAtprotoClient, type Session } from "atproto-client";
+import { createAtprotoClient } from "atproto-client";
 
 const client = createAtprotoClient({
   url: "https://pds.example",
   publicOrigin: "https://pds.example",
-  spaceType: "org.example.community", // optional; required only for Spaces calls
 });
 
-const session: Session = { did: user.did, fetchHandler: user.fetchHandler };
-const space = `at://${ownerDid}/space/org.example.community/volunteers`;
-
-// Reads of private space data go through a credential that binds a
-// fresh P-256 keypair to the current audience. Each returned `read`
-// signs its requests with that keypair (RFC 9421 HTTP message
-// signatures, as the mainline AT Protocol Spaces spec requires).
-const read = await client.credential(session, space);
-const page = await read("com.atproto.space.listRecords", {
-  repo: ownerDid,
-  limit: 100,
-});
-```
-
-Obtain a fresh `read` for every request. Do not cache or reuse it.
-
-For writes and non-Spaces calls, use `client.rpc(method, data?, session?)`.
-The client picks GET or POST from the method name — callers don't specify.
-
-```ts
-// Standard: log in with a handle and password.
+// Log in.
 const session = await client.rpc("com.atproto.server.createSession", {
   identifier: "user.test",
   password: "...",
 });
 
-// Create a member-managed space, add a member, then write a record.
+// Write a record.
+const { uri } = await client.rpc(
+  "com.atproto.repo.createRecord",
+  {
+    repo: session.did,
+    collection: "org.example.note",
+    rkey: "welcome",
+    record: { $type: "org.example.note", text: "Hello" },
+  },
+  session,
+);
+
+// Read it back.
+const record = await client.rpc(
+  "com.atproto.repo.getRecord",
+  { repo: session.did, collection: "org.example.note", rkey: "welcome" },
+  session,
+);
+
+// Log out — the refresh JWT, not the access JWT.
+await client.rpc(
+  "com.atproto.server.deleteSession",
+  {},
+  { did: session.did, accessJwt: session.refreshJwt },
+);
+```
+
+### Spaces: closed groups with signed reads
+
+A Space is an AT Protocol record store with a membership policy (currently
+`personalspace`, `memberspace`, or `managedspace`). Writes go through
+`client.rpc`; reads of private data go through a credential that signs
+each request.
+
+```ts
+const client = createAtprotoClient({
+  url: "https://pds.example",
+  publicOrigin: "https://pds.example",
+  spaceType: "org.example.community", // required for Spaces calls
+});
+
+// Create a member-managed space; add a member.
 const { space } = await client.rpc(
   "com.atproto.space.createSpace",
   {
@@ -71,16 +97,13 @@ const { space } = await client.rpc(
   },
   session,
 );
-
 await client.rpc(
   "com.atproto.memberspace.putMembers",
-  {
-    space,
-    members: [{ did: friendDid, read: true, write: true }],
-  },
+  { space, members: [{ did: friendDid, read: true, write: true }] },
   session,
 );
 
+// Write a record in the space.
 await client.rpc(
   "com.atproto.space.putRecord",
   {
@@ -92,7 +115,18 @@ await client.rpc(
   },
   session,
 );
+
+// Read private space records. Each `credential()` call binds a fresh
+// P-256 keypair and returns a `read` that signs its requests with it
+// (RFC 9421 HTTP message signatures).
+const read = await client.credential(session, space);
+const page = await read("com.atproto.space.listRecords", {
+  repo: session.did,
+  limit: 100,
+});
 ```
+
+Obtain a fresh `read` for every request. Do not cache or reuse it.
 
 JSDoc on each exported symbol documents the full surface. See `src/index.ts`
 for the authoritative list; `test/surface.test.ts` enforces it.
