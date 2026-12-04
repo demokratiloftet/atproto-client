@@ -50,10 +50,29 @@ const spaceView = z.object({
 });
 /** @internal */
 export const rpcSchemas = {
-  // --- Standard AT Protocol ---
+  // --- Standard AT Protocol: session lifecycle ---
   "com.atproto.server.createSession": sessionSchema,
   "com.atproto.server.createAccount": sessionSchema,
   "com.atproto.server.getSession": z.object({ did: text, handle: text }),
+  "com.atproto.server.refreshSession": sessionSchema,
+  "com.atproto.server.deleteSession": empty,
+  // --- Standard AT Protocol: repo records ---
+  "com.atproto.repo.createRecord": z.object({
+    uri: atUri,
+    cid: text,
+    validationStatus: z.enum(["valid", "unknown"]).optional(),
+  }),
+  "com.atproto.repo.putRecord": z.object({
+    uri: atUri,
+    cid: text,
+    validationStatus: z.enum(["valid", "unknown"]).optional(),
+  }),
+  "com.atproto.repo.deleteRecord": empty,
+  "com.atproto.repo.getRecord": z.object({
+    uri: atUri,
+    cid: text.optional(),
+    value: z.record(z.string(), z.unknown()),
+  }),
   "com.atproto.repo.listRecords": z.object({
     records: z.array(repoRecord),
     cursor: text.optional(),
@@ -113,6 +132,11 @@ export type RpcResults = { [M in RpcMethod]: z.infer<(typeof rpcSchemas)[M]> };
 export const procedures = new Set<RpcMethod>([
   "com.atproto.server.createSession",
   "com.atproto.server.createAccount",
+  "com.atproto.server.refreshSession",
+  "com.atproto.server.deleteSession",
+  "com.atproto.repo.createRecord",
+  "com.atproto.repo.putRecord",
+  "com.atproto.repo.deleteRecord",
   "com.atproto.space.createSpace",
   "com.atproto.space.updateSpace",
   "com.atproto.space.deleteSpace",

@@ -123,6 +123,80 @@ test("identity fetch handler is used without forwarding an app's bearer token", 
   );
 });
 
+test("standard flow: refreshSession, repo CRUD, and deleteSession pick correct methods and bodies", async () => {
+  const calls: Array<{ url: string; method: string; body: string | null }> = [];
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      calls.push({
+        url: url.pathname + url.search,
+        method: init?.method ?? "GET",
+        body: init?.body ? String(init.body) : null,
+      });
+      if (url.pathname.endsWith("refreshSession"))
+        return Response.json({
+          did: owner,
+          handle: "member.test",
+          accessJwt: "fresh-access",
+          refreshJwt: "fresh-refresh",
+        });
+      if (url.pathname.endsWith("createRecord"))
+        return Response.json({ uri: "at://" + owner + "/x/y", cid: "cid-1" });
+      if (url.pathname.endsWith("getRecord"))
+        return Response.json({
+          uri: "at://" + owner + "/x/y",
+          cid: "cid-1",
+          value: { text: "hello" },
+        });
+      if (url.pathname.endsWith("deleteRecord")) return Response.json({});
+      if (url.pathname.endsWith("deleteSession")) return Response.json({});
+      throw new Error("Unexpected URL: " + url.pathname);
+    },
+  });
+  const refreshed = await client.rpc(
+    "com.atproto.server.refreshSession",
+    {},
+    { did: owner, accessJwt: "old-refresh" },
+  );
+  assert.equal(refreshed.accessJwt, "fresh-access");
+  const created = await client.rpc(
+    "com.atproto.repo.createRecord",
+    {
+      repo: owner,
+      collection: "org.example.note",
+      record: { text: "hello" },
+    },
+    { did: owner, accessJwt: "fresh-access" },
+  );
+  assert.ok(created.uri.startsWith("at://"));
+  const fetched = await client.rpc(
+    "com.atproto.repo.getRecord",
+    { repo: owner, collection: "org.example.note", rkey: "y" },
+    { did: owner, accessJwt: "fresh-access" },
+  );
+  assert.equal(fetched.value.text, "hello");
+  await client.rpc(
+    "com.atproto.repo.deleteRecord",
+    { repo: owner, collection: "org.example.note", rkey: "y" },
+    { did: owner, accessJwt: "fresh-access" },
+  );
+  await client.rpc(
+    "com.atproto.server.deleteSession",
+    {},
+    { did: owner, accessJwt: "fresh-refresh" },
+  );
+  // Assertions on request shape.
+  assert.equal(calls[0]!.method, "POST"); // refreshSession
+  assert.equal(calls[1]!.method, "POST"); // createRecord
+  assert.equal(calls[2]!.method, "GET"); // getRecord
+  assert.match(calls[2]!.url, /collection=org\.example\.note/);
+  assert.equal(calls[3]!.method, "POST"); // deleteRecord
+  assert.equal(calls[4]!.method, "POST"); // deleteSession
+  // Procedures with empty data send no request body — some PDS reject `{}`.
+  assert.equal(calls[4]!.body, null);
+});
+
 test("credential exchange: delegation token, authorizeSpaceSync, and signed reads; revoked access is denied", async () => {
   let revoked = false;
   let delegations = 0;
@@ -230,6 +304,10 @@ test("malformed, oversized, failed and offline responses are rejected", async ()
     ["com.atproto.space.getSpace", { space: "at://x", policy: {} }],
     ["com.atproto.memberspace.listMembers", { members: [{ did: "x" }] }],
     ["com.atproto.space.putRecord", { cid: "cid" }],
+    ["com.atproto.server.refreshSession", { did: "x" }],
+    ["com.atproto.repo.createRecord", { cid: "cid" }],
+    ["com.atproto.repo.putRecord", { uri: "not-an-at-uri", cid: "cid" }],
+    ["com.atproto.repo.getRecord", { uri: "at://x", value: null }],
   ];
   for (const [method, value] of cases) {
     const client = createAtprotoClient({

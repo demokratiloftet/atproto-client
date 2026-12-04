@@ -79,6 +79,79 @@ run("sandbox: getSession without a session fails with 401", async () => {
   });
 });
 
+run(
+  "sandbox: standard repo round-trip — createRecord, getRecord, deleteRecord",
+  async () => {
+    const client = createAtprotoClient({
+      url: pdsUrl!,
+      publicOrigin: pdsUrl!,
+    });
+    const session = await newSession(client);
+    const collection = "org.example.standard.note";
+    const rkey = "welcome";
+    try {
+      const created = await client.rpc(
+        "com.atproto.repo.createRecord",
+        {
+          repo: session.did,
+          collection,
+          rkey,
+          record: { $type: collection, text: "Hello from standard CRUD" },
+        },
+        session,
+      );
+      assert.ok(created.uri.startsWith(`at://${session.did}/${collection}/`));
+      const got = await client.rpc(
+        "com.atproto.repo.getRecord",
+        { repo: session.did, collection, rkey },
+        session,
+      );
+      assert.equal(
+        (got.value as { text: string }).text,
+        "Hello from standard CRUD",
+      );
+    } finally {
+      await client
+        .rpc(
+          "com.atproto.repo.deleteRecord",
+          { repo: session.did, collection, rkey },
+          session,
+        )
+        .catch(() => {});
+    }
+  },
+);
+
+run(
+  "sandbox: session lifecycle — refreshSession and deleteSession",
+  async () => {
+    const client = createAtprotoClient({
+      url: pdsUrl!,
+      publicOrigin: pdsUrl!,
+    });
+    // createSession returns both accessJwt and refreshJwt.
+    const created = await client.rpc("com.atproto.server.createSession", {
+      identifier: fixtureHandle,
+      password: fixturePassword,
+    });
+    assert.ok(created.refreshJwt);
+    // refreshSession must be called with the refresh JWT, not the access JWT.
+    const refreshed = await client.rpc(
+      "com.atproto.server.refreshSession",
+      {},
+      { did: created.did, accessJwt: created.refreshJwt! },
+    );
+    assert.equal(refreshed.did, created.did);
+    assert.ok(refreshed.accessJwt);
+    // deleteSession also takes the refresh JWT and clears the session server-side.
+    await client.rpc(
+      "com.atproto.server.deleteSession",
+      {},
+      { did: refreshed.did, accessJwt: refreshed.refreshJwt! },
+    );
+  },
+);
+
 run("sandbox: repo.listRecords works on a known collection", async () => {
   const client = createAtprotoClient({
     url: pdsUrl!,
