@@ -34,7 +34,6 @@ import { createAtprotoClient } from "atproto-client";
 
 const client = createAtprotoClient({
   url: "https://pds.example",
-  publicOrigin: "https://pds.example",
 });
 
 // Log in.
@@ -80,7 +79,6 @@ each request.
 ```ts
 const client = createAtprotoClient({
   url: "https://pds.example",
-  publicOrigin: "https://pds.example",
   spaceType: "org.example.community", // required for Spaces calls
 });
 

@@ -10,7 +10,7 @@ const pdsUrl = process.env.TEST_SANDBOX_URL;
 
 const run = pdsUrl ? test : test.skip;
 
-const fixtureHandle = "organiser.test";
+const fixtureHandle = "alice.test";
 const fixturePassword = "local-sandbox-only";
 
 async function newSession(client: ReturnType<typeof createAtprotoClient>) {
@@ -29,7 +29,6 @@ run(
   async () => {
     const client = createAtprotoClient({
       url: pdsUrl!,
-      publicOrigin: pdsUrl!,
     });
     const session = await newSession(client);
     assert.ok(session.did.startsWith("did:plc:"));
@@ -40,7 +39,6 @@ run(
 run("sandbox: createSession rejects bad credentials with 401", async () => {
   const client = createAtprotoClient({
     url: pdsUrl!,
-    publicOrigin: pdsUrl!,
   });
   await assert.rejects(
     client.rpc("com.atproto.server.createSession", {
@@ -56,7 +54,6 @@ run(
   async () => {
     const client = createAtprotoClient({
       url: pdsUrl!,
-      publicOrigin: pdsUrl!,
     });
     const session = await newSession(client);
     const current = await client.rpc(
@@ -72,7 +69,6 @@ run(
 run("sandbox: getSession without a session fails with 401", async () => {
   const client = createAtprotoClient({
     url: pdsUrl!,
-    publicOrigin: pdsUrl!,
   });
   await assert.rejects(client.rpc("com.atproto.server.getSession", {}), {
     status: 401,
@@ -84,7 +80,6 @@ run(
   async () => {
     const client = createAtprotoClient({
       url: pdsUrl!,
-      publicOrigin: pdsUrl!,
     });
     const session = await newSession(client);
     const collection = "org.example.standard.note";
@@ -127,7 +122,6 @@ run(
   async () => {
     const client = createAtprotoClient({
       url: pdsUrl!,
-      publicOrigin: pdsUrl!,
     });
     // createSession returns both accessJwt and refreshJwt.
     const created = await client.rpc("com.atproto.server.createSession", {
@@ -155,7 +149,6 @@ run(
 run("sandbox: repo.listRecords works on a known collection", async () => {
   const client = createAtprotoClient({
     url: pdsUrl!,
-    publicOrigin: pdsUrl!,
   });
   const session = await newSession(client);
   // listRecords against the caller's own repo; even an empty collection
@@ -174,12 +167,12 @@ run(
     const spaceType = "org.example.integration";
     const client = createAtprotoClient({
       url: pdsUrl!,
-      publicOrigin: pdsUrl!,
       spaceType,
     });
-    const organiser = await newSession(client);
-    const issuer = await client.rpc("com.atproto.server.createSession", {
-      identifier: "issuer.test",
+    // Alice creates a space; bob plays the member she adds.
+    const alice = await newSession(client);
+    const bob = await client.rpc("com.atproto.server.createSession", {
+      identifier: "bob.test",
       password: fixturePassword,
     });
     const { space } = await client.rpc(
@@ -194,31 +187,31 @@ run(
           publishMembers: false,
         },
       },
-      organiser,
+      alice,
     );
     try {
-      assert.ok(space.startsWith(`at:space/${organiser.did}/${spaceType}/`));
+      assert.ok(space.startsWith(`at:space/${alice.did}/${spaceType}/`));
       await client.rpc(
         "com.atproto.memberspace.putMembers",
         {
           space,
-          members: [{ did: issuer.did, read: true, write: true }],
+          members: [{ did: bob.did, read: true, write: true }],
         },
-        organiser,
+        alice,
       );
       const members = await client.rpc(
         "com.atproto.memberspace.listMembers",
         { space },
-        organiser,
+        alice,
       );
       assert.ok(
-        members.members.some((m) => m.did === issuer.did && m.read && m.write),
+        members.members.some((m) => m.did === bob.did && m.read && m.write),
       );
       await client.rpc(
         "com.atproto.space.putRecord",
         {
           space,
-          repo: organiser.did,
+          repo: alice.did,
           collection: "org.example.integration.note",
           rkey: "welcome",
           record: {
@@ -226,11 +219,11 @@ run(
             text: "Hello from integration test",
           },
         },
-        organiser,
+        alice,
       );
-      const read = await client.credential(organiser, space);
+      const read = await client.credential(alice, space);
       const page = await read("com.atproto.space.listRecords", {
-        repo: organiser.did,
+        repo: alice.did,
       });
       assert.ok(
         page.records.some(
@@ -241,7 +234,7 @@ run(
       );
     } finally {
       await client
-        .rpc("com.atproto.space.deleteSpace", { space }, organiser)
+        .rpc("com.atproto.space.deleteSpace", { space }, alice)
         .catch(() => {});
     }
   },

@@ -9,7 +9,6 @@ const space = `at:space/${owner}/${spaceType}/volunteers`;
 const session: Session = { did: owner, accessJwt: "synthetic-session" };
 const options = {
   url: "http://pds.internal",
-  publicOrigin: "https://pds.example",
   spaceType,
 };
 
@@ -42,7 +41,6 @@ test("namespace is configurable but rejects foreign and malformed spaces before 
 test("spaceType is optional; omitting it allows standard calls but blocks Spaces calls", async () => {
   const client = createAtprotoClient({
     url: options.url,
-    publicOrigin: options.publicOrigin,
     fetchImpl: async () =>
       Response.json({ records: [], cursor: undefined }, { status: 200 }),
   });
