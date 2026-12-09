@@ -1,5 +1,5 @@
 // Opt-in integration tests against a running atproto-sandbox PDS. Skipped
-// unless TEST_SANDBOX_URL is set (e.g. http://127.0.0.1:2583). CI sets it
+// unless TEST_SANDBOX_URL is set (e.g. https://localhost:2583). CI sets it
 // after starting the sandbox; local runs skip by default so `pnpm test`
 // stays fast and Docker-free.
 import test from "node:test";

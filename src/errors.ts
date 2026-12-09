@@ -1,5 +1,10 @@
+/** Error thrown by the client. `status` is a sanitised HTTP code; `code` is
+ *  either an upstream error name (matching `/^[A-Za-z][A-Za-z0-9]{0,79}$/`)
+ *  or `"UpstreamError"` for anything that did not. */
+export type PdsError = Error & { status: number; code?: string };
+
 /** @internal */
-export const failure = (status: number, message: string) =>
+export const failure = (status: number, message: string): PdsError =>
   Object.assign(new Error(message), { status });
 
 const FORBIDDEN_ERRORS = new Set([
@@ -30,7 +35,7 @@ function statusFor(
 export function mapUpstreamError(
   response: Response,
   result: Record<string, unknown>,
-) {
+): PdsError {
   const error = typeof result.error === "string" ? result.error : undefined;
   const status = statusFor(response, error);
   return Object.assign(

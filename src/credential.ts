@@ -16,8 +16,9 @@ export function parseSpace(space: string, spaceType: string) {
     /^at:space\/(did:plc:[a-z2-7]{24})\/([^/]+)\/([a-z0-9][a-z0-9-]{0,47})$/.exec(
       space,
     );
-  if (!match || match[2] !== spaceType)
-    throw failure(400, "Invalid space URI or namespace");
+  if (!match) throw failure(400, "Malformed space URI");
+  if (match[2] !== spaceType)
+    throw failure(400, "Space namespace does not match the client's spaceType");
   return { did: match[1]!, name: match[3]! };
 }
 

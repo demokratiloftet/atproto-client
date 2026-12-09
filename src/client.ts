@@ -5,6 +5,7 @@ import { buildRequest, readBoundedJson } from "./http.ts";
 import { openSpaceCredential, parseSpace } from "./credential.ts";
 
 export { failure } from "./errors.ts";
+export type { PdsError } from "./errors.ts";
 export { parseSpace } from "./credential.ts";
 
 /** Thrown errors carry `.status` (400/401/403/429/502) and a sanitised `.code`. */
@@ -24,14 +25,18 @@ export function createAtprotoClient({
     throw failure(400, "Invalid space namespace");
   const base = new URL(url);
   if (
-    !["http:", "https:"].includes(base.protocol) ||
+    base.protocol !== "https:" ||
     base.username ||
     base.password ||
     base.search ||
     base.hash ||
     base.pathname !== "/"
   )
-    throw failure(400, "PDS URL must be an HTTP(S) origin without credentials");
+    throw failure(
+      400,
+      "PDS URL must be an https origin without credentials. " +
+        "Sandbox should serve https too; do not weaken clients for dev.",
+    );
   async function rpc<M extends RpcMethod>(
     method: M,
     data: Record<string, unknown> = {},
