@@ -8,9 +8,50 @@ const spaceType = "org.example.community";
 const space = `at:space/${owner}/${spaceType}/volunteers`;
 const session: Session = { did: owner, accessJwt: "synthetic-session" };
 const options = {
-  url: "http://pds.internal",
+  url: "https://pds.internal",
   spaceType,
 };
+
+test("createAtprotoClient throws PdsError (not TypeError) on malformed url", () => {
+  assert.throws(() => createAtprotoClient({ url: "not-a-url" }), {
+    status: 400,
+    message: /Invalid PDS URL/,
+  });
+  assert.throws(() => createAtprotoClient({ url: "" }), {
+    status: 400,
+    message: /Invalid PDS URL/,
+  });
+});
+
+test("createAtprotoClient accepts http and https origins; rejects credentials, path, query and fragment", () => {
+  // http is accepted so sandbox / local dev work without ceremony. Deployment
+  // infrastructure enforces TLS in production.
+  createAtprotoClient({ url: "http://127.0.0.1:2583" });
+  createAtprotoClient({ url: "https://pds.example" });
+  assert.throws(
+    () => createAtprotoClient({ url: "https://user:pw@pds.example" }),
+    { status: 400 },
+  );
+  assert.throws(
+    () => createAtprotoClient({ url: "https://pds.example/base" }),
+    { status: 400 },
+  );
+  assert.throws(() => createAtprotoClient({ url: "https://pds.example?k=v" }), {
+    status: 400,
+  });
+  assert.throws(() => createAtprotoClient({ url: "ftp://pds.example" }), {
+    status: 400,
+  });
+});
+
+test("parseSpace distinguishes malformed URI from namespace mismatch", () => {
+  assert.throws(() => parseSpace("https://untrusted.example", spaceType), {
+    message: /Malformed space URI/,
+  });
+  assert.throws(() => parseSpace(space, "other.example.community"), {
+    message: /namespace does not match/,
+  });
+});
 
 test("namespace is configurable but rejects foreign and malformed spaces before network access", async () => {
   assert.equal(parseSpace(space, spaceType).name, "volunteers");
@@ -118,6 +159,97 @@ test("identity fetch handler is used without forwarding an app's bearer token", 
   assert.equal(
     (await client.rpc("com.atproto.server.getSession", {}, oauth)).did,
     owner,
+  );
+});
+
+test("fetchHandler takes precedence over accessJwt; Bearer is not forwarded", async () => {
+  // A caller that passes BOTH accessJwt and fetchHandler should not get a
+  // Bearer header stapled on top of the fetchHandler's own auth — otherwise
+  // two auth layers would conflict.
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      throw Error("Unexpected raw request");
+    },
+  });
+  const hybrid: Session = {
+    did: owner,
+    accessJwt: "should-not-be-forwarded",
+    fetchHandler: async (_path, init) => {
+      assert.equal(new Headers(init?.headers).get("authorization"), null);
+      return Response.json({ did: owner, handle: "demo.example" });
+    },
+  };
+  await client.rpc("com.atproto.server.getSession", {}, hybrid);
+});
+
+test("undefined and null query params are skipped, not coerced to strings", async () => {
+  let seen: URL | undefined;
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async (input) => {
+      seen = new URL(String(input));
+      return Response.json({ records: [], cursor: undefined });
+    },
+  });
+  await client.rpc(
+    "com.atproto.repo.listRecords",
+    {
+      repo: owner,
+      collection: "org.example.notice",
+      cursor: undefined,
+      limit: null,
+    },
+    session,
+  );
+  assert.equal(seen!.searchParams.get("cursor"), null);
+  assert.equal(seen!.searchParams.get("limit"), null);
+  assert.equal(seen!.searchParams.get("repo"), owner);
+});
+
+test("procedure body larger than 1 MiB is rejected before send", async () => {
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      throw Error("Should not reach network");
+    },
+  });
+  // 1 MiB of text; the JSON wrapping pushes it just over the cap.
+  const big = "x".repeat(1024 * 1024);
+  await assert.rejects(
+    client.rpc(
+      "com.atproto.repo.createRecord",
+      {
+        repo: owner,
+        collection: "org.example.note",
+        record: { $type: "org.example.note", text: big },
+      },
+      session,
+    ),
+    { status: 400, message: /Request body too large/ },
+  );
+});
+
+test("non-serialisable procedure body (cycle) is rejected before send", async () => {
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      throw Error("Should not reach network");
+    },
+  });
+  const cyclic: Record<string, unknown> = { $type: "org.example.note" };
+  cyclic.self = cyclic;
+  await assert.rejects(
+    client.rpc(
+      "com.atproto.repo.createRecord",
+      {
+        repo: owner,
+        collection: "org.example.note",
+        record: cyclic,
+      },
+      session,
+    ),
+    { status: 400, message: /not serialisable/ },
   );
 });
 
