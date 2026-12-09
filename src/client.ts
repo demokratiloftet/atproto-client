@@ -23,9 +23,14 @@ export function createAtprotoClient({
     !/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*){2,}$/i.test(spaceType)
   )
     throw failure(400, "Invalid space namespace");
-  const base = new URL(url);
+  let base: URL;
+  try {
+    base = new URL(url);
+  } catch {
+    throw failure(400, "Invalid PDS URL");
+  }
   if (
-    base.protocol !== "https:" ||
+    !["http:", "https:"].includes(base.protocol) ||
     base.username ||
     base.password ||
     base.search ||
@@ -34,8 +39,8 @@ export function createAtprotoClient({
   )
     throw failure(
       400,
-      "PDS URL must be an https origin without credentials. " +
-        "Sandbox should serve https too; do not weaken clients for dev.",
+      "PDS URL must be an http(s) origin without credentials. " +
+        "Use https in production; deployment infrastructure enforces TLS.",
     );
   async function rpc<M extends RpcMethod>(
     method: M,

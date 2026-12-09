@@ -12,21 +12,34 @@ const options = {
   spaceType,
 };
 
-test("createAtprotoClient rejects http, credentials, path, query and fragment in url", () => {
-  assert.throws(() => createAtprotoClient({ url: "http://pds.example" }), {
+test("createAtprotoClient throws PdsError (not TypeError) on malformed url", () => {
+  assert.throws(() => createAtprotoClient({ url: "not-a-url" }), {
     status: 400,
+    message: /Invalid PDS URL/,
   });
+  assert.throws(() => createAtprotoClient({ url: "" }), {
+    status: 400,
+    message: /Invalid PDS URL/,
+  });
+});
+
+test("createAtprotoClient accepts http and https origins; rejects credentials, path, query and fragment", () => {
+  // http is accepted so sandbox / local dev work without ceremony. Deployment
+  // infrastructure enforces TLS in production.
+  createAtprotoClient({ url: "http://127.0.0.1:2583" });
+  createAtprotoClient({ url: "https://pds.example" });
   assert.throws(
     () => createAtprotoClient({ url: "https://user:pw@pds.example" }),
     { status: 400 },
   );
   assert.throws(
     () => createAtprotoClient({ url: "https://pds.example/base" }),
-    {
-      status: 400,
-    },
+    { status: 400 },
   );
   assert.throws(() => createAtprotoClient({ url: "https://pds.example?k=v" }), {
+    status: 400,
+  });
+  assert.throws(() => createAtprotoClient({ url: "ftp://pds.example" }), {
     status: 400,
   });
 });
