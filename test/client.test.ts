@@ -422,6 +422,24 @@ test("an outsider denied during credential exchange cannot read data", async () 
   assert.equal(calls, 2);
 });
 
+test("describeServer returns public server metadata without auth", async () => {
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async (input) => {
+      const url = new URL(String(input));
+      assert.ok(url.pathname.endsWith("describeServer"));
+      return Response.json({
+        did: "did:plc:service",
+        availableUserDomains: [".test"],
+        inviteCodeRequired: true,
+      });
+    },
+  });
+  const info = await client.rpc("com.atproto.server.describeServer");
+  assert.equal(info.did, "did:plc:service");
+  assert.equal(info.inviteCodeRequired, true);
+});
+
 test("malformed, oversized, failed and offline responses are rejected", async () => {
   const cases: [RpcMethod, unknown][] = [
     ["com.atproto.server.createSession", { did: "reader" }],
@@ -438,6 +456,7 @@ test("malformed, oversized, failed and offline responses are rejected", async ()
     ["com.atproto.repo.createRecord", { cid: "cid" }],
     ["com.atproto.repo.putRecord", { uri: "not-an-at-uri", cid: "cid" }],
     ["com.atproto.repo.getRecord", { uri: "at://x", value: null }],
+    ["com.atproto.server.describeServer", { did: null }],
   ];
   for (const [method, value] of cases) {
     const client = createAtprotoClient({

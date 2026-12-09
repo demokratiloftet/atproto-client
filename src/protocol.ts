@@ -50,6 +50,13 @@ const spaceView = z.object({
 });
 /** @internal */
 export const rpcSchemas = {
+  // --- Standard AT Protocol: server metadata ---
+  "com.atproto.server.describeServer": z.object({
+    did: text,
+    availableUserDomains: z.array(text),
+    inviteCodeRequired: z.boolean().optional(),
+    phoneVerificationRequired: z.boolean().optional(),
+  }),
   // --- Standard AT Protocol: session lifecycle ---
   "com.atproto.server.createSession": sessionSchema,
   "com.atproto.server.createAccount": sessionSchema,
