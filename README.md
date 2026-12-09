@@ -7,7 +7,13 @@ Private package.
 
 ## Install
 
-Build the tarball:
+After cloning, run once to install deps and enable the shared git hooks:
+
+```sh
+pnpm setup
+```
+
+Day-to-day:
 
 ```sh
 pnpm install --frozen-lockfile
