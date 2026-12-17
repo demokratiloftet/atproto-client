@@ -4,6 +4,7 @@
 export { createAtprotoClient, parseSpace } from "./client.ts";
 export type { AtprotoClient, PdsError } from "./client.ts";
 export type {
+  BlobRef,
   Session,
   Read,
   RpcMethod,
