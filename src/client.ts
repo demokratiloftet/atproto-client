@@ -1,5 +1,11 @@
 import { procedures, rpcSchemas, uploadBlobResult } from "./protocol.ts";
-import type { BlobRef, Session, RpcMethod, RpcResults, Read } from "./protocol.ts";
+import type {
+  BlobRef,
+  Session,
+  RpcMethod,
+  RpcResults,
+  Read,
+} from "./protocol.ts";
 import { failure, mapUpstreamError } from "./errors.ts";
 import { buildRequest, readBoundedJson } from "./http.ts";
 import { openSpaceCredential, parseSpace } from "./credential.ts";
