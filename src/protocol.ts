@@ -27,6 +27,18 @@ const member = z.object({
   read: z.boolean(),
   write: z.boolean(),
 });
+const blobRef = z.object({
+  $type: z.literal("blob"),
+  ref: z.object({ $link: text }),
+  mimeType: text,
+  size: z.number().int().nonnegative(),
+});
+/** AT Protocol blob reference, as returned by `com.atproto.repo.uploadBlob`
+ *  and as stored in records that attach a blob. Embed as-is in a record
+ *  field that expects a blob. */
+export type BlobRef = z.infer<typeof blobRef>;
+/** @internal */
+export const uploadBlobResult = z.object({ blob: blobRef });
 const empty = z.object({}).passthrough();
 const policyUnion = z.discriminatedUnion("$type", [
   z.object({ $type: z.literal("com.atproto.personalspace.policy") }),
