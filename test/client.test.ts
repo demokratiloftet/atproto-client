@@ -612,3 +612,98 @@ test("uploadBlob maps PDS 4xx to a sanitised error and rejects malformed respons
     status: 502,
   });
 });
+
+test("uploadBlob rejects a mime outside allowedMimeTypes with status 415, before network", async () => {
+  let called = 0;
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      called++;
+      throw Error("should not reach network");
+    },
+  });
+  await assert.rejects(
+    client.uploadBlob(new Uint8Array([1, 2, 3]), "image/gif", session, {
+      allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+    }),
+    { status: 415, message: /mime/ },
+  );
+  assert.equal(called, 0);
+});
+
+test("uploadBlob accepts a mime in the allowedMimeTypes list", async () => {
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () =>
+      Response.json({
+        blob: {
+          $type: "blob",
+          ref: { $link: "ok" },
+          mimeType: "image/jpeg",
+          size: bytes.length,
+        },
+      }),
+  });
+  const blob = await client.uploadBlob(bytes, "image/jpeg", session, {
+    allowedMimeTypes: ["image/jpeg", "image/png"],
+  });
+  assert.equal(blob.mimeType, "image/jpeg");
+});
+
+test("uploadBlob rejects bytes larger than maxBytes with status 413, before network", async () => {
+  let called = 0;
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      called++;
+      throw Error("should not reach network");
+    },
+  });
+  await assert.rejects(
+    client.uploadBlob(new Uint8Array(1001), "image/jpeg", session, {
+      maxBytes: 1000,
+    }),
+    { status: 413, message: /too large/ },
+  );
+  assert.equal(called, 0);
+});
+
+test("uploadBlob accepts bytes exactly at maxBytes", async () => {
+  const bytes = new Uint8Array(1000);
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () =>
+      Response.json({
+        blob: {
+          $type: "blob",
+          ref: { $link: "ok" },
+          mimeType: "image/jpeg",
+          size: bytes.length,
+        },
+      }),
+  });
+  const blob = await client.uploadBlob(bytes, "image/jpeg", session, {
+    maxBytes: 1000,
+  });
+  assert.equal(blob.size, 1000);
+});
+
+test("uploadBlob applies maxBytes check before mime check for consistent 413", async () => {
+  // Order matters: an oversized payload with a bad mime should still return
+  // 413 (the more actionable error for the caller — fix the size, not the
+  // mime). Without a stable order, clients may see flaky status codes.
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      throw Error("should not reach network");
+    },
+  });
+  await assert.rejects(
+    client.uploadBlob(new Uint8Array(1001), "invalid mime", session, {
+      maxBytes: 1000,
+      allowedMimeTypes: ["image/jpeg"],
+    }),
+    { status: 413 },
+  );
+});

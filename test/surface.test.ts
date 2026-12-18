@@ -8,7 +8,7 @@ import { procedures, rpcSchemas } from "../src/protocol.ts";
 
 test("public API exposes exactly the documented surface", () => {
   const actual = new Set(Object.keys(api));
-  const expected = new Set(["createAtprotoClient", "parseSpace"]);
+  const expected = new Set(["createAtprotoClient", "parseSpace", "pdsStatus"]);
   assert.deepEqual(actual, expected);
 });
 
