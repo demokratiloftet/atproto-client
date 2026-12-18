@@ -23,6 +23,25 @@ export { failure } from "./errors.ts";
 export type { PdsError } from "./errors.ts";
 export { parseSpace } from "./credential.ts";
 
+/** Optional guards for `uploadBlob`. Both are enforced before touching the
+ *  network, so callers can pass user-supplied bytes/mime directly without
+ *  pre-validating themselves. */
+export type UploadBlobOptions = {
+  /**
+   * Allowed mime types. When set, rejects with status 415 if the caller's
+   * `mimeType` is not in the list. Match is exact — normalise (lowercase,
+   * strip whitespace) before passing. Omit to allow any syntactically valid
+   * mime.
+   */
+  allowedMimeTypes?: readonly string[];
+  /**
+   * Maximum byte length. Rejects with status 413 before sending. Useful for
+   * mirroring a lexicon's blob size cap on the server. The PDS enforces its
+   * own hard cap regardless.
+   */
+  maxBytes?: number;
+};
+
 /** Thrown errors carry `.status` (400/401/403/429/502) and a sanitised `.code`. */
 export function createAtprotoClient({
   url,
@@ -97,16 +116,24 @@ export function createAtprotoClient({
     bytes: Uint8Array,
     mimeType: string,
     session: Session,
+    options: UploadBlobOptions = {},
   ): Promise<BlobRef> {
     if (bytes.length === 0) throw failure(400, "Blob is empty");
+    if (options.maxBytes !== undefined && bytes.length > options.maxBytes)
+      throw failure(413, "Blob too large");
     if (!MIME_PATTERN.test(mimeType)) throw failure(400, "Invalid mime type");
+    if (
+      options.allowedMimeTypes !== undefined &&
+      !options.allowedMimeTypes.includes(mimeType)
+    )
+      throw failure(415, "Unsupported mime type");
     if (!session.fetchHandler && !session.accessJwt)
       throw failure(400, "Session requires fetchHandler or accessJwt");
     const target = new URL("/xrpc/com.atproto.repo.uploadBlob", base);
     // fetchHandler-authenticated sessions carry auth on their own channel
     // (e.g. OAuth). Do not add Bearer; it would conflict.
     const useBearer = !!session.accessJwt && !session.fetchHandler;
-    const options: RequestInit = {
+    const init: RequestInit = {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(BLOB_UPLOAD_TIMEOUT_MS),
@@ -119,8 +146,8 @@ export function createAtprotoClient({
       body: bytes as unknown as BodyInit,
     };
     const response = session.fetchHandler
-      ? await session.fetchHandler(target.pathname + target.search, options)
-      : await fetchImpl(target, options);
+      ? await session.fetchHandler(target.pathname + target.search, init)
+      : await fetchImpl(target, init);
     const result = await readBoundedJson(response);
     if (!response.ok) throw mapUpstreamError(response, result);
     const parsed = uploadBlobResult.safeParse(result);

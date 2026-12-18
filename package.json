@@ -27,7 +27,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.check.json",
     "test": "node --test test/*.test.ts",
-    "check": "pnpm typecheck && pnpm build && pnpm test",
+    "check": "pnpm run format:check && pnpm typecheck && pnpm build && pnpm test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepack": "pnpm build"
