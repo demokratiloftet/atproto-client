@@ -1,8 +1,23 @@
-import { procedures, rpcSchemas } from "./protocol.ts";
-import type { Session, RpcMethod, RpcResults, Read } from "./protocol.ts";
+import { procedures, rpcSchemas, uploadBlobResult } from "./protocol.ts";
+import type {
+  BlobRef,
+  Session,
+  RpcMethod,
+  RpcResults,
+  Read,
+} from "./protocol.ts";
 import { failure, mapUpstreamError } from "./errors.ts";
 import { buildRequest, readBoundedJson } from "./http.ts";
 import { openSpaceCredential, parseSpace } from "./credential.ts";
+
+// Blob uploads carry raw bytes, not JSON; they can be meaningfully larger than
+// the 10 s cap `rpc` uses for JSON calls. 30 s covers a 2 MiB upload down to
+// ~0.5 Mbps throughput, which handles mobile uplinks. Callers that need
+// different behaviour should externally abort.
+const BLOB_UPLOAD_TIMEOUT_MS = 30_000;
+// IANA-shaped type/subtype. Does not restrict which subtypes are allowed —
+// that is the record-lexicon's job. Blocks obvious junk and header-injection.
+const MIME_PATTERN = /^[a-z]+\/[a-z0-9.+-]+$/i;
 
 export { failure } from "./errors.ts";
 export type { PdsError } from "./errors.ts";
@@ -78,7 +93,41 @@ export function createAtprotoClient({
   function credential(session: Session, space: string): Promise<Read> {
     return openSpaceCredential(rpc, session, space, spaceType);
   }
-  return { rpc, credential };
+  async function uploadBlob(
+    bytes: Uint8Array,
+    mimeType: string,
+    session: Session,
+  ): Promise<BlobRef> {
+    if (bytes.length === 0) throw failure(400, "Blob is empty");
+    if (!MIME_PATTERN.test(mimeType)) throw failure(400, "Invalid mime type");
+    if (!session.fetchHandler && !session.accessJwt)
+      throw failure(400, "Session requires fetchHandler or accessJwt");
+    const target = new URL("/xrpc/com.atproto.repo.uploadBlob", base);
+    // fetchHandler-authenticated sessions carry auth on their own channel
+    // (e.g. OAuth). Do not add Bearer; it would conflict.
+    const useBearer = !!session.accessJwt && !session.fetchHandler;
+    const options: RequestInit = {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(BLOB_UPLOAD_TIMEOUT_MS),
+      headers: {
+        "content-type": mimeType,
+        ...(useBearer && { authorization: "Bearer " + session.accessJwt }),
+      },
+      // Uint8Array is a valid BodyInit at runtime; the Node fetch types
+      // reject it directly, so cast through BodyInit.
+      body: bytes as unknown as BodyInit,
+    };
+    const response = session.fetchHandler
+      ? await session.fetchHandler(target.pathname + target.search, options)
+      : await fetchImpl(target, options);
+    const result = await readBoundedJson(response);
+    if (!response.ok) throw mapUpstreamError(response, result);
+    const parsed = uploadBlobResult.safeParse(result);
+    if (!parsed.success) throw failure(502, "Invalid PDS response");
+    return parsed.data.blob;
+  }
+  return { rpc, credential, uploadBlob };
 }
 
 export type AtprotoClient = ReturnType<typeof createAtprotoClient>;
