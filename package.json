@@ -34,7 +34,7 @@
   },
   "dependencies": {
     "@atproto/crypto": "0.5.9",
-    "@atproto/space": "0.1.0",
+    "@atproto/space": "0.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
