@@ -500,3 +500,115 @@ test("malformed, oversized, failed and offline responses are rejected", async ()
     /Network unavailable/,
   );
 });
+
+test("uploadBlob posts raw bytes with the caller-provided mime and returns the blob ref", async () => {
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]); // JPEG magic
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async (input, init) => {
+      calls.push({ url: String(input), init: init! });
+      return Response.json({
+        blob: {
+          $type: "blob",
+          ref: { $link: "bafy-synthetic" },
+          mimeType: "image/jpeg",
+          size: bytes.length,
+        },
+      });
+    },
+  });
+  const blob = await client.uploadBlob(bytes, "image/jpeg", session);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]!.url.endsWith("/xrpc/com.atproto.repo.uploadBlob"));
+  assert.equal(calls[0]!.init.method, "POST");
+  assert.equal(
+    new Headers(calls[0]!.init.headers).get("content-type"),
+    "image/jpeg",
+  );
+  assert.equal(
+    new Headers(calls[0]!.init.headers).get("authorization"),
+    "Bearer synthetic-session",
+  );
+  assert.equal(calls[0]!.init.redirect, "error");
+  assert.equal(blob.$type, "blob");
+  assert.equal(blob.ref.$link, "bafy-synthetic");
+  assert.equal(blob.mimeType, "image/jpeg");
+  assert.equal(blob.size, bytes.length);
+});
+
+test("uploadBlob routes through fetchHandler and omits Bearer when one is supplied", async () => {
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]); // PNG magic
+  const handlerCalls: Array<{ path: string; init: RequestInit }> = [];
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      throw Error("Unexpected raw request");
+    },
+  });
+  const fetchHandler = async (path: string, init?: RequestInit) => {
+    handlerCalls.push({ path, init: init! });
+    return Response.json({
+      blob: {
+        $type: "blob",
+        ref: { $link: "bafy-handler" },
+        mimeType: "image/png",
+        size: bytes.length,
+      },
+    });
+  };
+  await client.uploadBlob(bytes, "image/png", {
+    did: owner,
+    accessJwt: "ignored",
+    fetchHandler,
+  });
+  assert.equal(handlerCalls.length, 1);
+  assert.ok(
+    handlerCalls[0]!.path.endsWith("/xrpc/com.atproto.repo.uploadBlob"),
+  );
+  assert.equal(
+    new Headers(handlerCalls[0]!.init.headers).get("authorization"),
+    null,
+  );
+});
+
+test("uploadBlob rejects empty bytes, malformed mime, and sessions without credentials", async () => {
+  const client = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => {
+      throw Error("Should not reach network");
+    },
+  });
+  await assert.rejects(
+    client.uploadBlob(new Uint8Array(0), "image/jpeg", session),
+    { status: 400, message: /empty/ },
+  );
+  await assert.rejects(
+    client.uploadBlob(new Uint8Array([1]), "not a mime", session),
+    { status: 400, message: /mime/ },
+  );
+  await assert.rejects(
+    client.uploadBlob(new Uint8Array([1]), "image/jpeg", { did: owner }),
+    { status: 400, message: /Session/ },
+  );
+});
+
+test("uploadBlob maps PDS 4xx to a sanitised error and rejects malformed responses as 502", async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const unauthorized = createAtprotoClient({
+    ...options,
+    fetchImpl: async () =>
+      Response.json({ error: "ExpiredToken" }, { status: 401 }),
+  });
+  await assert.rejects(unauthorized.uploadBlob(bytes, "image/jpeg", session), {
+    status: 401,
+    message: "Sign in again",
+  });
+  const malformed = createAtprotoClient({
+    ...options,
+    fetchImpl: async () => Response.json({ blob: { $type: "not-blob" } }),
+  });
+  await assert.rejects(malformed.uploadBlob(bytes, "image/jpeg", session), {
+    status: 502,
+  });
+});

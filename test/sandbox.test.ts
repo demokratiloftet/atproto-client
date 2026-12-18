@@ -162,6 +162,51 @@ run("sandbox: repo.listRecords works on a known collection", async () => {
 });
 
 run(
+  "sandbox: uploadBlob returns a usable blob ref the PDS accepts in a record",
+  async () => {
+    const client = createAtprotoClient({
+      url: pdsUrl!,
+    });
+    const session = await newSession(client);
+    // 1x1 transparent PNG — small enough to keep the test instant, valid
+    // enough that the PDS accepts it as an image/png blob.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const blob = await client.uploadBlob(png, "image/png", session);
+    assert.equal(blob.$type, "blob");
+    assert.equal(blob.mimeType, "image/png");
+    assert.equal(blob.size, png.length);
+    assert.ok(blob.ref.$link.length > 0);
+    // Round-trip: the PDS should accept a record that embeds this blob.
+    const collection = "org.example.standard.image";
+    const rkey = "upload-blob-roundtrip";
+    try {
+      const created = await client.rpc(
+        "com.atproto.repo.createRecord",
+        {
+          repo: session.did,
+          collection,
+          rkey,
+          record: { $type: collection, image: blob, alt: "test fixture" },
+        },
+        session,
+      );
+      assert.ok(created.uri.startsWith(`at://${session.did}/${collection}/`));
+    } finally {
+      await client
+        .rpc(
+          "com.atproto.repo.deleteRecord",
+          { repo: session.did, collection, rkey },
+          session,
+        )
+        .catch(() => {});
+    }
+  },
+);
+
+run(
   "sandbox: Spaces round-trip — create, add member, write record, read via credential",
   async () => {
     const spaceType = "org.example.integration";
